@@ -11,6 +11,12 @@ export default {
     clientSecret: 'CHANGE_ME_DISCORD_CLIENT_SECRET',
     redirectUri: 'https://your-domain.example/auth/discord/callback'
   },
+  solarisId: {
+    enabled: false,
+    issuer: 'https://id.solaristechsvcs.com/realms/solaris-id',
+    clientId: 'solarlink',
+    clientSecret: 'CHANGE_ME_SOLARIS_ID_CLIENT_SECRET'
+  },
   session: {
     secret: 'CHANGE_ME_REPLACE_WITH_A_RANDOM_SECRET_AT_LEAST_32_CHARACTERS'
   },
