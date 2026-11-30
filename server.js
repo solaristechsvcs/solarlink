@@ -41,7 +41,8 @@ const store=new MySQLStore({createDatabaseTable:true,clearExpired:true},pool);
 const app=express();
 if(config.server.trustProxy === true)app.set('trust proxy',1);
 app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:false}));
+// Same-origin form POSTs need their Origin header for the CSRF check.
+app.use(helmet({contentSecurityPolicy:false, referrerPolicy:{policy:'same-origin'}}));
 app.use(express.json({limit:'32kb'}));
 app.use('/api',(req,res,next)=>{res.set('Cache-Control','no-store');next()});
 app.use(session({name:'solarlink.sid',secret:config.session.secret,store,resave:false,saveUninitialized:false,cookie:{httpOnly:true,sameSite:'lax',secure:base.protocol==='https:',maxAge:7*24*60*60*1000}}));
