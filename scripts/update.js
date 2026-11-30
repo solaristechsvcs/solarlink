@@ -30,6 +30,19 @@ async function command(executable, args, cwd, timeout, label) {
     return result.stdout.trim();
   } catch (error) {
     signal.throwIfAborted();
+    // Translate common checkout errors without logging raw Git output or credentials.
+    if (label === 'git status') {
+      const stderr = error.stderr ?? '';
+      if (/not a git repository/i.test(stderr)) {
+        throw new Error('No Git checkout found. Deploy a Git clone of SolarLink main and restore your live config.js.');
+      }
+      if (/dubious ownership/i.test(stderr)) {
+        throw new Error('Git rejected checkout ownership. Check the Wisp user and checkout owner, or trust this exact checkout as the Wisp user.');
+      }
+      if (/permission denied/i.test(stderr)) {
+        throw new Error('Git cannot read the checkout. Check that the Wisp user can access the repository and its .git directory.');
+      }
+    }
     const detail = error.killed ? 'timed out' : 'exit ' + (error.code ?? 'unknown');
     throw new Error(label + ' failed (' + detail + ')');
   }
