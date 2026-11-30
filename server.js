@@ -1,4 +1,3 @@
-import config from './config.js';
 import {installPublicProfiles,nameOk,reservedNames} from './profiles.js';
 import {installStaff, accountAuth, originCsrf} from './staff.js';
 import express from 'express';
@@ -9,7 +8,12 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+
+const configUrl = process.env.SOLARLINK_CONFIG_PATH
+  ? pathToFileURL(process.env.SOLARLINK_CONFIG_PATH)
+  : new URL('./config.js', import.meta.url);
+const { default: config } = await import(configUrl);
 
 const required = {
   'server.baseUrl': config.server.baseUrl,
@@ -88,4 +92,17 @@ app.get('/staff',(req,res,next)=>{res.set('Cache-Control','no-store');next()},au
 const root=path.dirname(fileURLToPath(import.meta.url));app.get('/',(req,res)=>res.sendFile(path.join(root,'index.html')));
 installPublicProfiles(app,pool,avatar,root);
 app.use((err,req,res,next)=>{console.error(err);res.status(500).json({error:'Internal server error'})});
-const port=Number(config.server.port||3000);app.listen(port,'0.0.0.0',()=>console.log('SolarLink listening on '+port));
+const port=Number(config.server.port||3000);
+if (process.connected) process.once('disconnect', () => process.exit(0));
+await store.onReady();
+const server = app.listen(port,'0.0.0.0',()=>{
+  console.log('SolarLink listening on '+port);
+  process.send?.('solarlink:listening');
+});
+if (process.connected) {
+  process.once('SIGTERM', () => {
+    server.close(() => {
+      store.close().then(() => process.exit(0), () => process.exit(1));
+    });
+  });
+}

@@ -1,6 +1,9 @@
-// SolarLink configuration — fill in on your Wisp server.
-// IMPORTANT: Never commit real credentials. This tracked file contains placeholders only.
+// Copy to config.js on your Wisp server and fill in your settings.
 export default {
+  updater: {
+    enabled: true,
+    checkInterval: 60
+  },
   server: {
     port: 3000,
     baseUrl: 'https://your-domain.example',

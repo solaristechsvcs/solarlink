@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check staff.js && node --check bootstrap-admin.js && node --check profiles.js && node --check staff-profile.js",
+    "start:updater": "node scripts/update.js",
+    "check": "node --check server.js && node --check staff.js && node --check bootstrap-admin.js && node --check profiles.js && node --check staff-profile.js && node --check scripts/update.js && node --check scripts/update-migrations.js",
     "test": "node --test"
   },
   "engines": {

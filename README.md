@@ -7,13 +7,37 @@ Cosmic link-in-bio website with Discord OAuth2 login, Node.js, Express and exter
 1. Use a **Node.js 20+** server/egg (Node.js 22 LTS recommended) with an allocated HTTP port.
 2. Upload repository files or clone the repository into the Wisp server.
 3. Import `schema.sql` into an **external MySQL** database (the session table is created automatically).
-4. Edit `config.js` on the Wisp server to enter your domain, Discord credentials, MySQL connection, and session secret. The repository only contains placeholders. **Never commit real secrets.**
+4. On a fresh deployment, copy `config.example.js` to `config.js` and enter your domain, Discord credentials, MySQL connection, and session secret. On an existing deployment, keep your existing `config.js`. **Never commit real secrets.**
 5. In Discord Developer Portal > OAuth2, register exactly `https://YOUR-DOMAIN/auth/discord/callback` as a redirect URI and configure client ID/secret. Only the `identify` scope is needed.
 6. Point your domain's HTTPS reverse proxy to the allocated Wisp port. Set `server.baseUrl` to the public HTTPS origin and `discord.redirectUri` to the matching callback in `config.js`. Set `server.trustProxy` to `true` only behind a trusted reverse proxy.
 7. Install dependencies with `npm install`. Startup command: **`npm start`** (or main file `server.js` if the egg launches Node directly).
 8. Check `/health` and then test Discord login.
 
 Wisp startup templates differ; set `server.port` in `config.js` to the Wisp allocated port, and that outbound connections to Discord and your MySQL host are allowed.
+
+### GitHub auto-updater on Wisp
+
+Use a clean Git clone of `https://github.com/solaristechsvcs/solarlink.git` on `main`, with Node.js 20+, npm, Git and tar available inside the server image. The clone must have outbound access to GitHub and the npm registry. For a private clone, configure a read-only Git credential or SSH deploy key and GitHub host verification before starting Wisp. Use one Wisp process per deployment directory.
+
+1. For an existing server, stop SolarLink and back up MySQL and the real `config.js` to secure storage. The older checkout tracked a placeholder at `config.js`. Bring the updater commit into a clean checkout before restoring the backed-up live file at the new checkout's root. A fresh clone into a separate directory is the safest transition. Verify `git check-ignore config.js` returns `config.js` and leave your existing proxy, port, Discord and MySQL settings in place.
+2. For a fresh database, import `schema.sql` once. On either a fresh or existing database the updater can apply the reviewed appearance and staff migrations. The MySQL user needs the existing runtime privileges plus the privileges to inspect the schema and apply pending steps (`ALTER` on `users`, `CREATE` for the staff tables and `INSERT` into `staff_guard`). A pre-migrated server can start with its runtime account.
+3. In Wisp set the startup command to **`node scripts/update.js`** from the repository root. If the egg builds its own Node command from a main-file variable, set that variable to **`scripts/update.js`**. Keep the supervisor as the foreground process and send it SIGINT or SIGTERM for a normal stop.
+4. Start Wisp and look for `[updater] SolarLink ready on port ... (/health OK)`. Verify the public site, Discord sign-in, a saved profile and the staff panel. For an existing database installing staff for the first time, follow the initial administrator procedure below after startup.
+
+The following optional settings belong in the exported object in `config.js`. Restart Wisp to reload them. The default is enabled with 60 seconds between GitHub polls. Setting `enabled: false` turns off polling and retains process supervision.
+
+```js
+updater: {
+  enabled: true,
+  checkInterval: 60
+},
+```
+
+The updater stages fast-forward commits from GitHub `main` under `.solarlink-updater/`. It installs locked production dependencies with `npm ci --omit=dev --ignore-scripts`, then applies reviewed additive migrations before switching releases. The running application stays up during preparation. The checkout, root `config.js`, and currently installed release dependencies stay in place. Allow disk space for the active, previous and staging releases. Uncommitted edits to tracked files pause updates.
+
+If preparation fails, the current process stays in service. If the new process fails readiness, the supervisor restarts the previous release. A failed commit is retried after a five-minute cooldown. MySQL DDL commits implicitly, so a rollback of application code retains applied schema additions. New or changed migration files require an operator-reviewed upgrade to the supervisor. Review database compatibility and take a backup before updating the supervisor itself.
+
+The foreground supervisor runs from the root checkout. To upgrade the supervisor, stop Wisp cleanly, fast-forward the root checkout and restart Wisp. The saved active release persists across restarts. If an unclean stop leaves `.solarlink-updater/lock/`, verify that the updater and SolarLink process have both stopped before removing that empty lock directory and restarting.
 
 ## Routes
 - `/auth/discord` — start Discord login
@@ -32,6 +56,8 @@ Session data is stored in MySQL. Discord access tokens are used only to fetch id
 ## Staff administration and upgrade of an existing MySQL installation
 
 Back up the database and your deployed `config.js` first. Stop SolarLink in Wisp while applying schema changes. Keep your existing domain, proxy route/IP, allocated port, Discord OAuth settings, session secret and MySQL settings in `config.js`; do not overwrite them with repository placeholders or commit them.
+
+If using the GitHub auto-updater, let it apply migrations 001 and 002 and start the app, then continue at step 4. For a manual deployment, follow all the steps.
 
 1. Deploy the updated files from `main`, preserving the server's `config.js`.
 2. For an existing database, run `migration_001_appearance.sql` **only if those four appearance columns have not already been installed**, then run `migration_002_staff.sql` once using your MySQL administration tool. These migrations are not repeatable. For a new database, import `schema.sql`, then migrations 001 and 002 in order. Do not reimport the base schema as a substitute for migrations. All tables must use InnoDB.
