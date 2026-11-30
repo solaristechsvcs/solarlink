@@ -1,4 +1,5 @@
 import config from './config.js';
+import {installSolarisId} from './solaris-id.js';
 import {installPublicProfiles,nameOk,reservedNames} from './profiles.js';
 import {installStaff, accountAuth, originCsrf} from './staff.js';
 import express from 'express';
@@ -45,6 +46,7 @@ app.use('/api',rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:'draft-7
 const csrf=originCsrf(base.origin);
 const auth=accountAuth(pool);
 installStaff(app,pool,auth,csrf);
+installSolarisId(app,{settings:config.solarisId,base,pool,auth,csrf});
 const appearanceUrl = value => {
  if(value == null || value === '') return null;
  if(typeof value !== 'string' || value.length > 2048) throw new Error('Invalid image URL');

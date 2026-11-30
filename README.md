@@ -63,3 +63,11 @@ In the Users tab, select **Edit profile** to change a user's public username, di
 Edits and their audit entry are saved in one transaction. Audit history records the actor, target, time, action and reason; it does not store previous profile contents. The editor detects intervening profile changes and asks you to reload instead of overwriting them. Renaming a username changes the public URL; the previous URL is not reserved or redirected.
 
 Deploy `staff.html`, `staff.js`, and the new `staff-profile.js` together and restart SolarLink. No additional database migration is needed beyond the staff migration (002).
+
+## Solaris ID sign-in
+
+1. Back up the SolarLink database and deployed `config.js`. Apply `migration_003_solaris_id.sql` after migrations 001 and 002, then deploy the code and run `npm ci`.
+2. In the Keycloak `solaris-id` realm, configure the confidential `solarlink` client for Standard Flow and S256 PKCE. Allow the exact HTTPS redirect `https://link.solaristechsvcs.com/auth/solaris-id/callback` (use the actual SolarLink origin if different). Keep the default OpenID `profile` and `email` scopes available so the ID token can include the verified-email claim.
+3. Copy the `solarisId` section from the repository config template into the existing Wisp config. Set the real client secret only on Wisp. Enable the client in Keycloak, set `solarisId.enabled: true`, and restart SolarLink. Configure and test Keycloak email delivery before opening public registration.
+4. Users with existing profiles should sign in to SolarLink with Discord, open the dashboard, then choose **Link Solaris ID** before trying their first Solaris ID sign-in. A signed-out Solaris ID user with no link gets a new SolarLink profile. Linking preserves their existing profile and staff role.
+5. Test new account sign-in, linking and signing back into an existing profile, Discord sign-in, and rejected sign-in for a suspended account before enabling the feature for users. To disable Solaris ID during rollout, set `solarisId.enabled: false` and restart.
