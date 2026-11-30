@@ -13,6 +13,10 @@ const migrations = {
   'migration_002_staff.sql': {
     hash: '7301b9d4492af0af638e6cc08bebc2a1031b0d129cbed9c8784e840eef80ef0a',
     steps: [['role', 'suspended'], 'staff_guard', 'staff_guard:1', 'staff_audit']
+  },
+  'migration_003_solaris_id.sql': {
+    hash: '5cf18aa7c37e04f3caca7cd60309aecf0d2cbf87bf826e5caeb3a189ba3e4e6e',
+    steps: ['discord-columns-nullable', 'solaris_id_accounts']
   }
 };
 
@@ -57,9 +61,9 @@ export async function migrate(release, config, log) {
     if (!tables.has('users') || !tables.has('profile_links')) {
       throw new Error('Import schema.sql into the configured MySQL database first');
     }
-    const columns = new Set((await query(
-      'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['users']
-    )).map(row => row.name));
+    const columns = new Map((await query(
+      'SELECT COLUMN_NAME AS name, IS_NULLABLE AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', ['users']
+    )).map(({ name, nullable }) => [name, nullable === 'YES']));
     for (const { file, steps, statements } of plans) {
       for (const [index, step] of steps.entries()) {
         let applied;
@@ -69,6 +73,8 @@ export async function migrate(release, config, log) {
           applied = found === step.length;
         } else if (step === 'staff_guard:1') {
           applied = (await query('SELECT id FROM staff_guard WHERE id = 1')).length === 1;
+        } else if (step === 'discord-columns-nullable') {
+          applied = columns.get('discord_id') === true && columns.get('discord_username') === true;
         } else {
           applied = tables.has(step);
         }
@@ -80,6 +86,7 @@ export async function migrate(release, config, log) {
     }
     await query('SELECT profile_image, background_image, banner_image, accent_color, role, suspended FROM users LIMIT 0');
     await query('SELECT id, actor_id, target_id, action, old_value, new_value, reason, created_at FROM staff_audit LIMIT 0');
+    await query('SELECT issuer, subject, user_id FROM solaris_id_accounts LIMIT 0');
   } finally {
     // Closing the dedicated connection releases the advisory lock, including on failure.
     connection.destroy();

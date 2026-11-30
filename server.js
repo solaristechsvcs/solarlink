@@ -1,3 +1,4 @@
+import {installSolarisId} from './solaris-id.js';
 import {installPublicProfiles,nameOk,reservedNames} from './profiles.js';
 import {installStaff, accountAuth, originCsrf} from './staff.js';
 import express from 'express';
@@ -49,6 +50,7 @@ app.use('/api',rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:'draft-7
 const csrf=originCsrf(base.origin);
 const auth=accountAuth(pool);
 installStaff(app,pool,auth,csrf);
+installSolarisId(app,{settings:config.solarisId,base,pool,auth,csrf});
 const appearanceUrl = value => {
  if(value == null || value === '') return null;
  if(typeof value !== 'string' || value.length > 2048) throw new Error('Invalid image URL');
@@ -75,7 +77,15 @@ app.get('/auth/discord/callback',async(req,res,next)=>{try{
  if(user.suspended)return res.status(403).send('Account suspended');
  req.session.regenerate(err=>{if(err)return next(err);req.session.userId=user.id;req.session.save(err=>err?next(err):res.redirect('/#editor'))});
  }catch(e){next(e)}});
-app.post('/auth/logout',csrf,(req,res,next)=>req.session.destroy(err=>err?next(err):(res.clearCookie('solarlink.sid'),res.json({ok:true}))));
+app.post('/auth/logout', csrf, (req, res, next) => {
+  req.session.destroy(error => {
+    if (error) return next(error);
+    res.clearCookie('solarlink.sid');
+    res.set('Cache-Control', 'no-store');
+    if (req.accepts(['json', 'html']) === 'html') return res.redirect(303, '/');
+    res.json({ ok: true });
+  });
+});
 app.get('/api/me',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT role,discord_id,discord_username,discord_avatar,username,display_name,bio,profile_image,background_image,banner_image,accent_color FROM users WHERE id=?',[req.session.userId]);if(!u)return res.status(401).json({error:'Account not found'});const [links]=await pool.execute('SELECT title AS label,url FROM profile_links WHERE user_id=? ORDER BY position,id',[req.session.userId]);res.json({...u,avatar_url:u.profile_image||avatar(u.discord_id,u.discord_avatar),profile_image:u.profile_image,background_image:u.background_image,banner_image:u.banner_image,accent_color:u.accent_color,links})}catch(e){next(e)}});
 app.put('/api/me',auth,csrf,async(req,res,next)=>{const {username,name,bio,links,profile_image,background_image,banner_image,accent_color}=req.body||{};
  if(reservedNames.has(username))return res.status(400).json({error:'This username is reserved. Please choose another.'});
@@ -95,6 +105,12 @@ app.use((err,req,res,next)=>{console.error(err);res.status(500).json({error:'Int
 const port=Number(config.server.port||3000);
 if (process.connected) process.once('disconnect', () => process.exit(0));
 await store.onReady();
+if (config.solarisId?.enabled === true) {
+  await pool.query('SELECT issuer, subject, user_id FROM solaris_id_accounts LIMIT 0').catch(error => {
+    if (error.code === 'ER_NO_SUCH_TABLE') throw new Error('Apply migration_003_solaris_id.sql before enabling Solaris ID');
+    throw error;
+  });
+}
 const server = app.listen(port,'0.0.0.0',()=>{
   console.log('SolarLink listening on '+port);
   process.send?.('solarlink:listening');

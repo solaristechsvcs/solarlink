@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "start:updater": "node update.js",
-    "check": "node --check server.js && node --check staff.js && node --check bootstrap-admin.js && node --check profiles.js && node --check staff-profile.js && node --check update.js && node --check scripts/update.js && node --check scripts/update-migrations.js",
+    "check": "node --check server.js && node --check staff.js && node --check bootstrap-admin.js && node --check profiles.js && node --check staff-profile.js && node --check solaris-id.js && node --check update.js && node --check scripts/update.js && node --check scripts/update-migrations.js",
     "test": "node --test"
   },
   "engines": {
@@ -18,6 +18,7 @@
     "express-mysql-session": "^3.0.3",
     "mysql2": "^3.12.0",
     "helmet": "^8.0.0",
-    "express-rate-limit": "^7.5.0"
+    "express-rate-limit": "^7.5.0",
+    "openid-client": "6.8.1"
   }
 }

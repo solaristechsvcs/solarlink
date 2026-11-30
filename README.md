@@ -1,6 +1,6 @@
 # SolarLink 🌌
 
-Cosmic link-in-bio website with Discord OAuth2 login, Node.js, Express and external MySQL.
+Cosmic link-in-bio website with Discord and optional Solaris ID sign-in, Node.js, Express and external MySQL.
 
 ## Wisp / Pterodactyl deployment
 
@@ -20,7 +20,7 @@ Wisp startup templates differ; set `server.port` in `config.js` to the Wisp allo
 Use a clean Git clone of `https://github.com/solaristechsvcs/solarlink.git` on `main`, with Node.js 20+, npm, Git and tar available inside the server image. The clone must have outbound access to GitHub and the npm registry. For a private clone, configure a read-only Git credential or SSH deploy key and GitHub host verification before starting Wisp. Use one Wisp process per deployment directory.
 
 1. For an existing server, stop SolarLink and back up MySQL and the real `config.js` to secure storage. The older checkout tracked a placeholder at `config.js`. Bring the updater commit into a clean checkout before restoring the backed-up live file at the new checkout's root. A fresh clone into a separate directory is the safest transition. Verify `git check-ignore config.js` returns `config.js` and leave your existing proxy, port, Discord and MySQL settings in place.
-2. For a fresh database, import `schema.sql` once. On either a fresh or existing database the updater can apply the reviewed appearance and staff migrations. The MySQL user needs the existing runtime privileges plus the privileges to inspect the schema and apply pending steps (`ALTER` on `users`, `CREATE` for the staff tables and `INSERT` into `staff_guard`). A pre-migrated server can start with its runtime account.
+2. For a fresh database, import `schema.sql` once. The updater applies the reviewed appearance, staff and Solaris ID migrations. The migration account needs schema visibility, `ALTER` on `users`, `CREATE` for the new tables, `REFERENCES` for the Solaris ID foreign key and `INSERT` on `staff_guard`. The runtime account needs access to the Solaris ID table when that provider is enabled.
 3. In Wisp set **Main File** to **`update.js`**. If the egg accepts a full startup command, use **`node update.js`** from the repository root. Keep the supervisor as the foreground process and send it SIGINT or SIGTERM for a normal stop.
 4. Start Wisp and look for `[updater] SolarLink ready on port ... (/health OK)`. Verify the public site, Discord sign-in, a saved profile and the staff panel. For an existing database installing staff for the first time, follow the initial administrator procedure below after startup.
 
@@ -89,3 +89,11 @@ In the Users tab, select **Edit profile** to change a user's public username, di
 Edits and their audit entry are saved in one transaction. Audit history records the actor, target, time, action and reason; it does not store previous profile contents. The editor detects intervening profile changes and asks you to reload instead of overwriting them. Renaming a username changes the public URL; the previous URL is not reserved or redirected.
 
 Deploy `staff.html`, `staff.js`, and the new `staff-profile.js` together and restart SolarLink. No additional database migration is needed beyond the staff migration (002).
+
+## Solaris ID sign-in
+
+1. Back up the SolarLink database and deployed `config.js`. For a manual deployment, apply `migration_003_solaris_id.sql` after migrations 001 and 002, then deploy the code and run `npm ci --omit=dev --ignore-scripts`. If using auto-updates, stop Wisp, fast-forward the root checkout to this release and start Wisp with `update.js` so the new supervisor can stage the release and apply migration 003. Keep Solaris ID disabled in the live config until migration 003 is applied and the Solaris ID release is active.
+2. In the Keycloak `solaris-id` realm, configure the confidential `solarlink` client for Standard Flow and S256 PKCE. Allow the exact HTTPS redirect `https://link.solaristechsvcs.com/auth/solaris-id/callback` (use the actual SolarLink origin if different). Keep the default OpenID `profile` and `email` scopes available so the ID token can include the verified-email claim.
+3. Copy the `solarisId` section from the repository config template into the existing Wisp config. Set the real client secret only on Wisp. Enable the client in Keycloak, set `solarisId.enabled: true`, and restart SolarLink. Configure and test Keycloak email delivery before opening public registration.
+4. Users with existing profiles should sign in with Discord, open **My profile**, then choose **Link Solaris ID** under **Sign-in methods** before their first Solaris ID sign-in. A signed-out Solaris ID user with no link gets a new SolarLink profile. Linking preserves the existing profile and staff role. **Sign out** ends the SolarLink session from either My profile or the staff panel.
+5. Test new account sign-in, linking and signing back into an existing profile, Discord sign-in, sign-out, and rejected sign-in for a suspended account before enabling the feature for users. To disable Solaris ID during rollout, set `solarisId.enabled: false` and restart.
