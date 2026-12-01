@@ -23,12 +23,38 @@ test('public username URLs load without login and return all saved links',async(
 });
 test('public page renders saved links safely and owner preview exposes clean share URL',()=>{
  const html=readFileSync(new URL('index.html',import.meta.url),'utf8');const script=html.match(/<script>([\s\S]*?)<\/script>/)[1].replace('initialize();','');
- function node(){return {style:{setProperty(){}},classList:{add(){},remove(){},toggle(){}},children:[],addEventListener(){},replaceChildren(){this.children=[]},append(n){this.children.push(n)}}}
+ function node(){
+  const styleProperties=new Map();
+  const classes=new Set();
+  return {
+   style:{setProperty:(key,value)=>styleProperties.set(key,value),removeProperty:key=>styleProperties.delete(key),getPropertyValue:key=>styleProperties.get(key)},
+   classList:{add:key=>classes.add(key),remove:key=>classes.delete(key),toggle:(key,force)=>force?classes.add(key):classes.delete(key),contains:key=>classes.has(key)},
+   children:[],addEventListener(){},replaceChildren(){this.children=[]},append(n){this.children.push(n)}
+  };
+ }
  for(const pathname of ['/xenosphinx','/']){
- const nodes=new Map();const document={getElementById:id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node};
- const location={pathname,search:'',origin:'https://link.solaristechsvcs.com',hash:''};const window={remoteProfile:{username:'xenosphinx',name:'Xeno',role:'staff',links:[{label:'<b>Website</b>',url:'https://example.com/'}]},scrollTo(){}};
- vm.runInNewContext(script+';showProfile();',{document,location,window,URL,URLSearchParams});
+ const nodes=new Map();const document={body:node(),getElementById:id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node};
+ const location={pathname,search:'',origin:'https://link.solaristechsvcs.com',hash:''};const window={remoteProfile:{username:'xenosphinx',name:'Xeno',role:'staff',background_image:'https://example.com/stars.gif',banner_image:'https://example.com/banner.png',links:[{label:'<b>Website</b>',url:'https://example.com/'}]},scrollTo(){}};
+ const context=vm.createContext({document,location,window,URL,URLSearchParams});
+ vm.runInContext(script+';showProfile();',context);
  assert.equal(nodes.get('pLinks').children.length,1);assert.equal(nodes.get('pLinks').children[0].href,'https://example.com/');assert.equal(nodes.get('pLinks').children[0].textContent,'<b>Website</b> ↗');
  assert.equal(nodes.get('publicProfileLink').href,'https://link.solaristechsvcs.com/xenosphinx');assert.equal(location.hash,pathname==='/'?'profile':'');
+ assert.equal(document.body.style.getPropertyValue('--profile-background'),'url("https://example.com/stars.gif")');
+ assert.ok(document.body.classList.contains('profile-background'));
+ assert.equal(nodes.get('pBanner').style.backgroundImage,'url("https://example.com/banner.png")');
+ assert.equal(nodes.get('customCard').style.backgroundImage,undefined);
+ vm.runInContext('hideAll()',context);
+ assert.ok(!document.body.classList.contains('profile-background'));
+ assert.equal(document.body.style.getPropertyValue('--profile-background'),undefined);
+ window.remoteProfile.background_image=null;
+ vm.runInContext('showProfile()',context);
+ assert.ok(!document.body.classList.contains('profile-background'));
+ assert.ok(!nodes.get('pBanner').classList.contains('hidden'));
+ window.remoteProfile.background_image='https://example.com/stars.gif';
+ window.remoteProfile.banner_image=null;
+ vm.runInContext('showProfile()',context);
+ assert.ok(document.body.classList.contains('profile-background'));
+ assert.ok(nodes.get('pBanner').classList.contains('hidden'));
+ assert.equal(nodes.get('pBanner').style.backgroundImage,'');
  }
 });
