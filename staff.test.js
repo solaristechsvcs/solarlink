@@ -56,20 +56,24 @@ test('HTTP endpoints reject anonymous, ordinary, suspended and cross-origin requ
 
 import {profileVersion,validateStaffProfile} from './staff-profile.js';
 const saved={...user,username:'example',display_name:'Example',bio:'Original',profile_image:null,background_image:null,banner_image:null,accent_color:'#a36aff',links:[{label:'Website',url:'https://example.com/'}]};
-const edited={username:'example',name:'Updated',bio:'Edited',profile_image:'https://example.com/avatar.png',background_image:null,banner_image:null,accent_color:'#123456',links:[{label:'New link',url:'https://example.org/'}]};
+const edited={username:'example',name:'Updated',bio:'Edited',profile_image:'https://example.com/avatar.png',background_image:null,banner_image:null,accent_color:'#123456',links:[{label:'New link',url:'https://example.org/',color:'#123ABC'}]};
 const editBody={profile:edited,version:profileVersion(saved,saved.links)};
 test('profile validation rejects invalid content and excludes privilege fields',()=>{
+ assert.throws(()=>validateStaffProfile({...edited,links:[{...edited.links[0],color:'red'}]}),/Invalid link color/);
  for(const patch of [{username:'staff'},{username:'bad/name'},{bio:'x'.repeat(241)},{links:[{label:'Danger',url:'javascript:alert(1)'}]},{profile_image:'http://example.com/image'},{profile_image:'https://user:pass@example.com/image'},{accent_color:'red'},{links:[null]},{links:Array(31).fill(edited.links[0])}])assert.throws(()=>validateStaffProfile({...edited,...patch}));
  const safe=validateStaffProfile({...edited,role:'admin',suspended:0,discord_id:'999',id:999});assert.equal(safe.values.length,7);assert.deepEqual(safe.values,['example','Updated','Edited','https://example.com/avatar.png',null,null,'#123456']);
 });
 test('staff edits ordinary profiles and audit is committed with links',async()=>{
  const s=setup({actor:staff,target:saved});const {res,error}=await s.run('profile',null,editBody);assert.ifError(error);assert.equal(res.code,200);assert.ok(s.calls.includes('commit'));
  const update=s.params.find(p=>p.sql.startsWith('UPDATE users'));assert.ok(!update.sql.includes('role='));assert.ok(!update.sql.includes('discord_id='));assert.deepEqual(update.args,[...validateStaffProfile(edited).values,String(saved.id)]);
+ const insert=s.params.find(p=>p.sql.startsWith('INSERT INTO profile_links'));assert.deepEqual(insert.args,[String(saved.id),'New link','https://example.org/','#123abc',0]);
  const audit=s.params.find(p=>p.sql.startsWith('INSERT INTO staff_audit'));assert.equal(audit.args[2],'profile_edit');assert.equal(audit.args[5],'Reviewed report');assert.ok(s.calls.some(sql=>sql.startsWith('DELETE FROM profile_links')));
 });
 test('profile edits roll back when auditing fails or a concurrent edit is detected',async()=>{
  const failed=setup({actor:staff,target:saved,failAudit:true});const {error}=await failed.run('profile',null,editBody);assert.ok(error);assert.ok(failed.calls.includes('rollback'));assert.ok(!failed.calls.includes('commit'));
  const stale=setup({actor:staff,target:{...saved,bio:'Updated by owner'}});const {res}=await stale.run('profile',null,editBody);assert.equal(res.code,409);assert.ok(!stale.calls.some(sql=>sql.startsWith('UPDATE users')));
+ const recolored=setup({actor:staff,target:{...saved,links:[{...saved.links[0],color:'#abcdef'}]}});
+ assert.equal((await recolored.run('profile',null,editBody)).res.code,409);
 });
 test('profile edits enforce fresh actor/target roles and self restrictions',async()=>{
  for(const options of [{actor:staff,target:{...saved,role:'admin'}},{actor:staff,target:{...saved,role:'staff'}},{actor:{...staff,suspended:1},target:saved},{actor:{...staff,role:'user'},target:saved},{actor:{...staff,id:saved.id},target:saved}]){const s=setup(options);const {res}=await s.run('profile',null,editBody);assert.equal(res.code,403);assert.ok(!s.calls.includes('commit'))}

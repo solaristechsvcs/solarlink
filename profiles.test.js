@@ -8,7 +8,7 @@ import {installPublicProfiles} from './profiles.js';
 const root=fileURLToPath(new URL('.',import.meta.url));
 test('public username URLs load without login and return all saved links',async()=>{
  const calls=[];const profile={id:1,username:'xenosphinx',display_name:'Xeno',role:'staff',bio:'Hello',profile_image:'https://example.com/avatar.png',banner_image:'https://example.com/banner.png',background_image:null,accent_color:'#123456'};
- const links=[{label:'Website',url:'https://example.com/'},{label:'Community',url:'https://discord.com/'}];
+ const links=[{label:'Website',url:'https://example.com/',color:'#f5e6a1'},{label:'Community',url:'https://discord.com/',color:null}];
  const pool={execute:async(sql,args)=>{calls.push(sql);if(sql.includes('profile_links'))return [links];return [args[0]==='xenosphinx'?[profile]:[]]}};
  const app=express();app.get('/health',(req,res)=>res.json({ok:true}));app.get('/staff',(req,res)=>res.status(401).end());installPublicProfiles(app,pool,()=>null,root);
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const url='http://127.0.0.1:'+server.address().port;
@@ -29,15 +29,17 @@ test('public page renders saved links safely and owner preview exposes clean sha
   return {
    style:{setProperty:(key,value)=>styleProperties.set(key,value),removeProperty:key=>styleProperties.delete(key),getPropertyValue:key=>styleProperties.get(key)},
    classList:{add:key=>classes.add(key),remove:key=>classes.delete(key),toggle:(key,force)=>force?classes.add(key):classes.delete(key),contains:key=>classes.has(key)},
-   children:[],addEventListener(){},replaceChildren(){this.children=[]},append(n){this.children.push(n)}
+   children:[],addEventListener(){},setAttribute(){},replaceChildren(){this.children=[]},append(n){this.children.push(n)}
   };
  }
  for(const pathname of ['/xenosphinx','/']){
  const nodes=new Map();const document={body:node(),getElementById:id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},createElement:node};
- const location={pathname,search:'',origin:'https://link.solaristechsvcs.com',hash:''};const window={remoteProfile:{username:'xenosphinx',name:'Xeno',role:'staff',background_image:'https://example.com/stars.gif',banner_image:'https://example.com/banner.png',links:[{label:'<b>Website</b>',url:'https://example.com/'}]},scrollTo(){}};
+ const location={pathname,search:'',origin:'https://link.solaristechsvcs.com',hash:''};const window={remoteProfile:{username:'xenosphinx',name:'Xeno',role:'staff',background_image:'https://example.com/stars.gif',banner_image:'https://example.com/banner.png',links:[{label:'<b>Website</b>',url:'https://example.com/',color:'#f5e6a1'}]},scrollTo(){}};
  const context=vm.createContext({document,location,window,URL,URLSearchParams});
  vm.runInContext(script+';showProfile();',context);
  assert.equal(nodes.get('pLinks').children.length,1);assert.equal(nodes.get('pLinks').children[0].href,'https://example.com/');assert.equal(nodes.get('pLinks').children[0].textContent,'<b>Website</b> ↗');
+ assert.equal(nodes.get('pLinks').children[0].style.getPropertyValue('--link-color'),'#f5e6a1');
+ assert.equal(nodes.get('pLinks').children[0].style.getPropertyValue('--link-text'),'#000');
  assert.equal(nodes.get('publicProfileLink').href,'https://link.solaristechsvcs.com/xenosphinx');assert.equal(location.hash,pathname==='/'?'profile':'');
  assert.equal(document.body.style.getPropertyValue('--profile-background'),'url("https://example.com/stars.gif")');
  assert.ok(document.body.classList.contains('profile-background'));
@@ -46,6 +48,8 @@ test('public page renders saved links safely and owner preview exposes clean sha
  vm.runInContext('hideAll()',context);
  assert.ok(!document.body.classList.contains('profile-background'));
  assert.equal(document.body.style.getPropertyValue('--profile-background'),undefined);
+ assert.ok(nodes.get('pBanner').classList.contains('hidden'));
+ assert.equal(nodes.get('pBanner').style.backgroundImage,'');
  window.remoteProfile.background_image=null;
  vm.runInContext('showProfile()',context);
  assert.ok(!document.body.classList.contains('profile-background'));
