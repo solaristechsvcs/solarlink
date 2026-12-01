@@ -1,5 +1,5 @@
 import {installSolarisId} from './solaris-id.js';
-import {installPublicProfiles,linkColor,nameOk,reservedNames} from './profiles.js';
+import {installPublicProfiles,hasLinkColors,insertProfileLink,linkColor,nameOk,readProfileLinks,reservedNames} from './profiles.js';
 import {installStaff, accountAuth, originCsrf} from './staff.js';
 import express from 'express';
 import session from 'express-session';
@@ -36,6 +36,8 @@ const callback=new URL(config.discord.redirectUri);
 if(base.protocol!=='https:' && base.hostname!=='localhost') throw new Error('BASE_URL must use HTTPS');
 if(callback.origin!==base.origin || callback.pathname!=='/auth/discord/callback') throw new Error('DISCORD_REDIRECT_URI must match BASE_URL origin and /auth/discord/callback');
 const pool=mysql.createPool({host:config.mysql.host,port:Number(config.mysql.port||3306),user:config.mysql.user,password:config.mysql.password||'',database:config.mysql.database,waitForConnections:true,connectionLimit:10,decimalNumbers:true,supportBigNumbers:true,bigNumberStrings:true});
+const linkColors=await hasLinkColors(pool);
+if(!linkColors)console.warn('Link colors are disabled. Apply migration_004_link_colors.sql and restart SolarLink.');
 const MySQLStore=MySQLStoreFactory(session);
 const store=new MySQLStore({createDatabaseTable:true,clearExpired:true},pool);
 const app=express();
@@ -50,7 +52,7 @@ app.use('/auth',rateLimit({windowMs:15*60*1000,limit:60,standardHeaders:'draft-7
 app.use('/api',rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:'draft-7',legacyHeaders:false}));
 const csrf=originCsrf(base.origin);
 const auth=accountAuth(pool);
-installStaff(app,pool,auth,csrf);
+installStaff(app,pool,auth,csrf,linkColors);
 installSolarisId(app,{settings:config.solarisId,base,pool,auth,csrf});
 const appearanceUrl = value => {
  if(value == null || value === '') return null;
@@ -87,7 +89,7 @@ app.post('/auth/logout', csrf, (req, res, next) => {
     res.json({ ok: true });
   });
 });
-app.get('/api/me',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT role,discord_id,discord_username,discord_avatar,username,display_name,bio,profile_image,background_image,banner_image,accent_color FROM users WHERE id=?',[req.session.userId]);if(!u)return res.status(401).json({error:'Account not found'});const [links]=await pool.execute('SELECT title AS label,url,color FROM profile_links WHERE user_id=? ORDER BY position,id',[req.session.userId]);res.json({...u,avatar_url:u.profile_image||avatar(u.discord_id,u.discord_avatar),profile_image:u.profile_image,background_image:u.background_image,banner_image:u.banner_image,accent_color:u.accent_color,links})}catch(e){next(e)}});
+app.get('/api/me',auth,async(req,res,next)=>{try{const [[u]]=await pool.execute('SELECT role,discord_id,discord_username,discord_avatar,username,display_name,bio,profile_image,background_image,banner_image,accent_color FROM users WHERE id=?',[req.session.userId]);if(!u)return res.status(401).json({error:'Account not found'});const [links]=await readProfileLinks(pool,req.session.userId,linkColors);res.json({...u,avatar_url:u.profile_image||avatar(u.discord_id,u.discord_avatar),profile_image:u.profile_image,background_image:u.background_image,banner_image:u.banner_image,accent_color:u.accent_color,link_colors_available:linkColors,links})}catch(e){next(e)}});
 app.put('/api/me',auth,csrf,async(req,res,next)=>{const {username,name,bio,links,profile_image,background_image,banner_image,accent_color}=req.body||{};
  if(reservedNames.has(username))return res.status(400).json({error:'This username is reserved. Please choose another.'});
  if(!nameOk(username)||typeof name!=='string'||name.length>60||typeof bio!=='string'||bio.length>240||!Array.isArray(links)||links.length>30)return res.status(400).json({error:'Invalid profile fields'});
@@ -98,16 +100,20 @@ app.put('/api/me',auth,csrf,async(req,res,next)=>{const {username,name,bio,links
   try{u=new URL(l.url);if(!['http:','https:'].includes(u.protocol))throw Error()}catch{return res.status(400).json({error:'Links must be valid HTTP(S) URLs'})}
   try{clean.push([l.label.trim(),u.href,linkColor(l.color)])}catch(error){return res.status(400).json({error:error.message})}
  }
+ if(!linkColors&&clean.some(link=>link[2]!==null))return res.status(503).json({error:'Link colors are unavailable until the database is updated.'});
  let picture,background,banner;
  try {
   picture=appearanceUrl(profile_image); background=appearanceUrl(background_image); banner=appearanceUrl(banner_image);
  } catch {return res.status(400).json({error:'Images must have valid HTTPS URLs'})}
  const color=accent_color||'#a36aff';
  if(typeof color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(color))return res.status(400).json({error:'Invalid accent color'});
- const conn=await pool.getConnection();try{await conn.beginTransaction();const [[active]]=await conn.execute('SELECT suspended FROM users WHERE id=? FOR UPDATE',[req.session.userId]);if(!active||active.suspended){await conn.rollback();return res.status(403).json({error:'Account unavailable'})}await conn.execute('UPDATE users SET username=?,display_name=?,bio=?,profile_image=?,background_image=?,banner_image=?,accent_color=? WHERE id=?',[username,name.trim(),bio.trim(),picture,background,banner,color,req.session.userId]);await conn.execute('DELETE FROM profile_links WHERE user_id=?',[req.session.userId]);for(let i=0;i<clean.length;i++)await conn.execute('INSERT INTO profile_links(user_id,title,url,color,position) VALUES(?,?,?,?,?)',[req.session.userId,...clean[i],i]);await conn.commit();res.json({ok:true})}catch(e){await conn.rollback();if(e.code==='ER_DUP_ENTRY')return res.status(409).json({error:'Username already taken'});next(e)}finally{conn.release()}});
+ const conn=await pool.getConnection();try{await conn.beginTransaction();const [[active]]=await conn.execute('SELECT suspended FROM users WHERE id=? FOR UPDATE',[req.session.userId]);if(!active||active.suspended){await conn.rollback();return res.status(403).json({error:'Account unavailable'})}await conn.execute('UPDATE users SET username=?,display_name=?,bio=?,profile_image=?,background_image=?,banner_image=?,accent_color=? WHERE id=?',[username,name.trim(),bio.trim(),picture,background,banner,color,req.session.userId]);await conn.execute('DELETE FROM profile_links WHERE user_id=?',[req.session.userId]);for(let i=0;i<clean.length;i++){
+  const [label,url,color]=clean[i];
+  await insertProfileLink(conn,req.session.userId,label,url,color,i,linkColors);
+ }await conn.commit();res.json({ok:true})}catch(e){await conn.rollback();if(e.code==='ER_DUP_ENTRY')return res.status(409).json({error:'Username already taken'});next(e)}finally{conn.release()}});
 app.get('/staff',(req,res,next)=>{res.set('Cache-Control','no-store');next()},auth,(req,res)=>{if(!['staff','admin'].includes(req.account.role))return res.status(403).send('Staff access required');res.sendFile(path.join(root,'staff.html'))});
 const root=path.dirname(fileURLToPath(import.meta.url));app.get('/',(req,res)=>res.sendFile(path.join(root,'index.html')));
-installPublicProfiles(app,pool,avatar,root);
+installPublicProfiles(app,pool,avatar,root,linkColors);
 app.use((err,req,res,next)=>{console.error(err);res.status(500).json({error:'Internal server error'})});
 const port=Number(config.server.port||3000);
 if (process.connected) process.once('disconnect', () => process.exit(0));

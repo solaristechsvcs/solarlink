@@ -100,6 +100,6 @@ Deploy `staff.html`, `staff.js`, and the new `staff-profile.js` together and res
 
 ## Deploy per-link button colors
 
-For a manual deployment, apply `migration_004_link_colors.sql` after migrations 001–003 and before starting the new application. Existing links retain their default styling until a color is selected.
+For a manual deployment, apply `migration_004_link_colors.sql` after migrations 001–003 and before starting the new application. Existing links retain their default styling until a color is selected. If the app starts against a database without migration 004, profiles and ordinary edits remain available and the owner color picker is disabled. Apply the migration to the database in the deployed config and restart SolarLink to enable it.
 
 For Wisp auto-updates, stop Wisp, fast-forward the root checkout to this release, then start Wisp with `update.js`. The updated supervisor applies migration 004 before switching application releases. Its database account needs `ALTER` on `profile_links`.

@@ -1,3 +1,4 @@
+import {insertProfileLink,readProfileLinks} from './profiles.js';
 import {profileColumns,profileVersion,validateStaffProfile} from './staff-profile.js';
 export const originCsrf=origin=>(req,res,next)=>{if(req.method==='GET'||req.method==='HEAD')return next();if(req.get('origin')!==origin)return res.status(403).json({error:'Invalid origin'});next()};
 export function accountAuth(pool){return async(req,res,next)=>{try{
@@ -15,7 +16,7 @@ export function authorizeAction(actor,target,action,value){
  if(action==='role'&&!['user','staff','admin'].includes(value))return 'Invalid role';
  return null;
 }
-export function installStaff(app,pool,auth,csrf){
+export function installStaff(app,pool,auth,csrf,linkColors=true){
  const staff=(req,res,next)=>['staff','admin'].includes(req.account.role)?next():res.status(403).json({error:'Staff access required'});
  app.use('/api/staff',auth,staff,csrf,(req,res,next)=>{res.set('Cache-Control','no-store');next()});
  app.get('/api/staff/users',async(req,res,next)=>{try{
@@ -31,7 +32,7 @@ export function installStaff(app,pool,auth,csrf){
  const [[target]]=await pool.execute('SELECT id,role,suspended,'+profileColumns+' FROM users WHERE id=?',[req.params.id]);
  if(!target)return res.status(404).json({error:'Account not found'});
  const denied=authorizeAction(req.account,target,'profile');if(denied)return res.status(403).json({error:denied});
- const [links]=await pool.execute('SELECT title AS label,url,color FROM profile_links WHERE user_id=? ORDER BY position,id',[target.id]);
+ const [links]=await readProfileLinks(pool,target.id,linkColors);
  res.json({profile:{username:target.username||'',name:target.display_name,bio:target.bio,profile_image:target.profile_image,background_image:target.background_image,banner_image:target.banner_image,accent_color:target.accent_color,links},version:profileVersion(target,links)});
  }catch(e){next(e)}});
  app.post('/api/staff/users/:id/:action',async(req,res,next)=>{
@@ -48,11 +49,12 @@ export function installStaff(app,pool,auth,csrf){
  const denied=authorizeAction(actor,target,action,value);
  if(denied){await conn.rollback();return res.status(403).json({error:denied})}
  if(action==='profile'){
- const [links]=await conn.execute('SELECT title AS label,url,color FROM profile_links WHERE user_id=? ORDER BY position,id FOR UPDATE',[id]);
+ const [links]=await readProfileLinks(conn,id,linkColors,true);
  if(profileVersion(target,links)!==req.body.version){await conn.rollback();return res.status(409).json({error:'Profile changed since you opened it. Reload it before saving.'})}
+ if(!linkColors&&profile.links.some(link=>link.color!==null)){await conn.rollback();return res.status(503).json({error:'Link colors are unavailable until the database is updated.'})}
  await conn.execute('UPDATE users SET username=?,display_name=?,bio=?,profile_image=?,background_image=?,banner_image=?,accent_color=? WHERE id=?',[...profile.values,id]);
  await conn.execute('DELETE FROM profile_links WHERE user_id=?',[id]);
- for(let i=0;i<profile.links.length;i++){const l=profile.links[i];await conn.execute('INSERT INTO profile_links(user_id,title,url,color,position) VALUES(?,?,?,?,?)',[id,l.label,l.url,l.color,i])}
+ for(let i=0;i<profile.links.length;i++){const l=profile.links[i];await insertProfileLink(conn,id,l.label,l.url,l.color,i,linkColors)}
  await conn.execute('INSERT INTO staff_audit(actor_id,target_id,action,old_value,new_value,reason) VALUES(?,?,?,?,?,?)',[actor.id,id,'profile_edit','saved profile','updated profile',reason.trim()]);
  await conn.commit();return res.json({ok:true});
  }

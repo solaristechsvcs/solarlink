@@ -4,8 +4,26 @@ import express from 'express';
 import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {installPublicProfiles} from './profiles.js';
+import {hasLinkColors,insertProfileLink,installPublicProfiles,readProfileLinks} from './profiles.js';
 const root=fileURLToPath(new URL('.',import.meta.url));
+test('a database without migration 004 can still read and save ordinary links',async()=>{
+ const missingColumn=Object.assign(new Error('Unknown column'),{code:'ER_BAD_FIELD_ERROR'});
+ const unavailable=Object.assign(new Error('Connection lost'),{code:'PROTOCOL_CONNECTION_LOST'});
+ const calls=[];
+ const db={
+  query:async()=>{throw missingColumn},
+  execute:async(sql,args)=>{calls.push([sql,args]);return [[{label:'Website',url:'https://example.com/',color:null}]]}
+ };
+ const available=await hasLinkColors(db);
+ assert.equal(available,false);
+ assert.equal(await hasLinkColors({query:async()=>{}}),true);
+ await assert.rejects(hasLinkColors({query:async()=>{throw unavailable}}),error=>error===unavailable);
+ const [links]=await readProfileLinks(db,1,available,true);
+ assert.equal(links[0].color,null);
+ assert.deepEqual(calls[0],['SELECT title AS label,url,NULL AS color FROM profile_links WHERE user_id=? ORDER BY position,id FOR UPDATE',[1]]);
+ await insertProfileLink(db,1,'Website','https://example.com/',null,0,available);
+ assert.deepEqual(calls[1],['INSERT INTO profile_links(user_id,title,url,position) VALUES(?,?,?,?)',[1,'Website','https://example.com/',0]]);
+});
 test('public username URLs load without login and return all saved links',async()=>{
  const calls=[];const profile={id:1,username:'xenosphinx',display_name:'Xeno',role:'staff',bio:'Hello',profile_image:'https://example.com/avatar.png',banner_image:'https://example.com/banner.png',background_image:null,accent_color:'#123456'};
  const links=[{label:'Website',url:'https://example.com/',color:'#f5e6a1'},{label:'Community',url:'https://discord.com/',color:null}];
