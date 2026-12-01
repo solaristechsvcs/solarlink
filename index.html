@@ -48,6 +48,7 @@ body.profile-background::before{
   outline:2px solid #f6f3ff;
   outline-offset:2px;
 }
+#vipBadge{display:inline-block;border:1px solid #ecc467;border-radius:20px;padding:4px 12px;margin:10px;color:#ffe29b;background:#241a0ded}
 .profile-owner{margin-top:22px;padding:12px 16px;text-align:center;background:#151127ed;border:1px solid #ffffff29;border-radius:16px}
 .profile-owner p:last-child{margin-bottom:0}
 .profile-background .footer{color:#e2d9f6}
@@ -75,7 +76,7 @@ body.profile-background::before{
 </section></section>
 </div>
 <section id="myprofile" class="hidden">
-<div class="profile-content"><div class="profile" id="customCard"><div class="orb" id="pAvatar"></div><h2 id="pName"></h2><div class="tag" id="pUser"></div><span id="staffBadge" class="hidden" style="display:inline-block;border:1px solid #b995ff;border-radius:20px;padding:4px 12px;margin:10px;color:#d9c4ff">✦ Staff</span><p class="muted" id="pBio"></p><div id="pLinks"></div><div class="note" style="margin-top:20px">✦ made with SolarLink</div></div><div id="profileOwner" class="profile-owner"><p class="note">Your public profile: <a id="publicProfileLink" style="overflow-wrap:anywhere"></a></p><button class="btn" onclick="copyProfileLink()">Copy profile link</button><span id="copyStatus" class="note" role="status"></span><p><button class="btn" onclick="showEditor()">Edit profile</button></p></div></div></section>
+<div class="profile-content"><div class="profile" id="customCard"><div class="orb" id="pAvatar"></div><h2 id="pName"></h2><div class="tag" id="pUser"></div><span id="staffBadge" class="hidden" style="display:inline-block;border:1px solid #b995ff;border-radius:20px;padding:4px 12px;margin:10px;color:#d9c4ff">✦ Staff</span><span id="vipBadge" class="hidden">✦ VIP</span><p class="muted" id="pBio"></p><div id="pLinks"></div><div class="note" style="margin-top:20px">✦ made with SolarLink</div></div><div id="profileOwner" class="profile-owner"><p class="note">Your public profile: <a id="publicProfileLink" style="overflow-wrap:anywhere"></a></p><button class="btn" onclick="copyProfileLink()">Copy profile link</button><span id="copyStatus" class="note" role="status"></span><p><button class="btn" onclick="showEditor()">Edit profile</button></p></div></div></section>
 <div class="shell"><footer class="footer"><span>© 2026 SolarLink</span><span>Made for the stars ✦</span></footer></div>
 <script>
 const $=id=>document.getElementById(id);const publicUser=location.pathname!=='/'?decodeURIComponent(location.pathname.split('/')[1]):new URLSearchParams(location.search).get('u');const KEY='solarlink-profile-v1';let links=[];
@@ -147,7 +148,7 @@ function linkTextColor(color){
 }
 function showProfile(){let p=window.remoteProfile||JSON.parse(localStorage.getItem(KEY)||'null');if(!p){showEditor();return}hideAll();
   $('myprofile').classList.remove('hidden');
-  $('pName').textContent=p.name;$('staffBadge').classList.toggle('hidden',!['staff','admin'].includes(p.role));$('pUser').textContent='@'+p.username;$('pBio').textContent=p.bio;
+  $('pName').textContent=p.name;$('staffBadge').classList.toggle('hidden',!['staff','admin'].includes(p.role));$('vipBadge').classList.toggle('hidden',p.role!=='vip');$('pUser').textContent='@'+p.username;$('pBio').textContent=p.bio;
   $('customCard').style.setProperty('--accent',p.accent_color||'#a36aff');
   if(p.background_image){
     document.body.style.setProperty('--profile-background','url('+JSON.stringify(p.background_image)+')');

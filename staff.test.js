@@ -23,13 +23,29 @@ test('every authenticated request rechecks current database state',async()=>{
  record={...admin,suspended:1};res=response();await auth({session:{userId:3}},res,()=>passed++);assert.equal(res.code,403);assert.equal(passed,1);
  record=null;res=response();await auth({session:{userId:3}},res,()=>passed++);assert.equal(res.code,401);
 });
-function setup({actor=admin,target=user,total=2,failAudit=false}={}){
+function setup({actor=admin,target=user,total=2,failAudit=false,vipRole=true}={}){
  const calls=[];const params=[];let handler;let guards;
  const conn={beginTransaction:async()=>calls.push('begin'),commit:async()=>calls.push('commit'),rollback:async()=>calls.push('rollback'),release:()=>calls.push('release'),query:async sql=>{calls.push(sql);return sql.includes('COUNT')?[[{total}]]:[[{id:1}]]},execute:async(sql,args)=>{calls.push(sql);params.push({sql,args});if(sql.includes('FROM profile_links'))return [target.links||[]];if(sql.startsWith('SELECT'))return [[String(args[0])===String(actor.id)?actor:target]];if(failAudit&&sql.startsWith('INSERT'))throw Error('audit unavailable');return []}};
  const app={use:(path,...fns)=>{if(fns.length>1)guards=fns},get(){},post:(path,fn)=>handler=fn};
- installStaff(app,{getConnection:async()=>conn},()=>{},()=>{});
+ installStaff(app,{getConnection:async()=>conn},()=>{},()=>{},true,vipRole);
  return {calls,params,guards,run:async(action,value,extra={})=>{const res=response();let error;await handler({session:{userId:actor.id},params:{id:String(target.id),action},body:{value,reason:'Reviewed report',...extra}},res,e=>error=e);return {res,error}}};
 }
+test('only admins can assign and remove VIP, and VIP has ordinary permissions',async()=>{
+ const vip={...user,role:'vip'};
+ const assign=setup();
+ assert.equal((await assign.run('role','vip')).res.code,200);
+ assert.deepEqual(assign.params.find(p=>p.sql.startsWith('UPDATE users')).args,['vip',String(user.id)]);
+ assert.ok(assign.calls.some(sql=>sql.startsWith('INSERT INTO staff_audit')));
+ assert.equal((await setup({target:vip}).run('role','user')).res.code,200);
+ assert.equal((await setup({actor:staff}).run('role','vip')).res.code,403);
+ assert.equal(authorizeAction(staff,vip,'suspend'),null);
+ const staffResponse=response();
+ assign.guards[1]({account:vip},staffResponse,()=>assert.fail('VIP received staff access'));
+ assert.equal(staffResponse.code,403);
+ const pending=setup({vipRole:false});
+ assert.equal((await pending.run('role','vip')).res.code,503);
+ assert.ok(!pending.calls.some(sql=>sql.startsWith('UPDATE users')));
+});
 test('all staff API paths have authentication, role and origin middleware',()=>{const {guards}=setup();assert.equal(guards.length,4);const res=response();let passed=false;guards[1]({account:user},res,()=>passed=true);assert.equal(res.code,403);assert.equal(passed,false)});
 test('moderation locks before reading roles and commits audit with change',async()=>{const s=setup();const {res}=await s.run('suspend');assert.equal(res.code,200);assert.ok(s.calls.indexOf('SELECT id FROM staff_guard WHERE id=1 FOR UPDATE')<s.calls.findIndex(x=>x.includes('SELECT id,role')));assert.ok(s.calls.some(x=>x.startsWith('INSERT INTO staff_audit')));assert.ok(s.calls.includes('commit'))});
 test('audit failure rolls back moderation',async()=>{const s=setup({failAudit:true});const {error}=await s.run('suspend');assert.ok(error);assert.ok(s.calls.includes('rollback'));assert.ok(!s.calls.includes('commit'));assert.equal(s.calls.at(-1),'release')});

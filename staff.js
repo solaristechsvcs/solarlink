@@ -12,11 +12,11 @@ export function authorizeAction(actor,target,action,value){
  if(!['staff','admin'].includes(actor.role)||actor.suspended)return 'Staff access required';
  if(String(actor.id)===String(target.id))return 'You cannot moderate your own account';
  if(action==='role'&&actor.role!=='admin')return 'Only admins can assign roles';
- if(actor.role==='staff'&&target.role!=='user')return 'Only admins can moderate staff';
- if(action==='role'&&!['user','staff','admin'].includes(value))return 'Invalid role';
+ if(actor.role==='staff'&&!['user','vip'].includes(target.role))return 'Only admins can moderate staff';
+ if(action==='role'&&!['user','vip','staff','admin'].includes(value))return 'Invalid role';
  return null;
 }
-export function installStaff(app,pool,auth,csrf,linkColors=true){
+export function installStaff(app,pool,auth,csrf,linkColors=true,vipRole=true){
  const staff=(req,res,next)=>['staff','admin'].includes(req.account.role)?next():res.status(403).json({error:'Staff access required'});
  app.use('/api/staff',auth,staff,csrf,(req,res,next)=>{res.set('Cache-Control','no-store');next()});
  app.get('/api/staff/users',async(req,res,next)=>{try{
@@ -24,7 +24,7 @@ export function installStaff(app,pool,auth,csrf,linkColors=true){
  if(q.length>100)return res.status(400).json({error:'Search is too long'});
  const page=Math.floor(Math.max(1,Math.min(100000,Number(req.query.page)||1)));
  const [users]=await pool.execute("SELECT id,discord_id,discord_username,username,display_name,role,suspended,created_at FROM users WHERE LOCATE(?,CONCAT_WS(' ',discord_id,discord_username,username,display_name))>0 ORDER BY id LIMIT 51 OFFSET ?",[q,Math.floor(page-1)*50]);
- res.json({users:users.slice(0,50),hasMore:users.length>50,page:Math.floor(page),role:req.account.role,actorId:req.account.id});
+ res.json({users:users.slice(0,50),hasMore:users.length>50,page:Math.floor(page),role:req.account.role,actorId:req.account.id,vipRole});
  }catch(e){next(e)}});
  app.get('/api/staff/audit',async(req,res,next)=>{try{const [actions]=await pool.query('SELECT id,actor_id,target_id,action,old_value,new_value,reason,created_at FROM staff_audit ORDER BY id DESC LIMIT 100');res.json({actions})}catch(e){next(e)}});
  app.get('/api/staff/users/:id/profile',async(req,res,next)=>{try{
@@ -48,6 +48,7 @@ export function installStaff(app,pool,auth,csrf,linkColors=true){
  if(!actor||!target){await conn.rollback();return res.status(404).json({error:'Account not found'})}
  const denied=authorizeAction(actor,target,action,value);
  if(denied){await conn.rollback();return res.status(403).json({error:denied})}
+ if(action==='role'&&value==='vip'&&!vipRole){await conn.rollback();return res.status(503).json({error:'VIP assignment requires migration 005 and a server restart.'})}
  if(action==='profile'){
  const [links]=await readProfileLinks(conn,id,linkColors,true);
  if(profileVersion(target,links)!==req.body.version){await conn.rollback();return res.status(409).json({error:'Profile changed since you opened it. Reload it before saving.'})}

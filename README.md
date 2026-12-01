@@ -103,3 +103,9 @@ Deploy `staff.html`, `staff.js`, and the new `staff-profile.js` together and res
 For a manual deployment, apply `migration_004_link_colors.sql` after migrations 001–003 and before starting the new application. Existing links retain their default styling until a color is selected. If the app starts against a database without migration 004, profiles and ordinary edits remain available and the owner color picker is disabled. Apply the migration to the database in the deployed config and restart SolarLink to enable it.
 
 For Wisp auto-updates, stop Wisp, fast-forward the root checkout to this release, then start Wisp with `update.js`. The updated supervisor applies migration 004 before switching application releases. Its database account needs `ALTER` on `profile_links`.
+
+## Deploy the VIP role
+
+For manual deployments, apply `migration_005_vip_role.sql` after migration 004 and restart SolarLink. For Wisp auto-updates, stop Wisp, fast-forward the root checkout and restart with `update.js` so the updated supervisor can apply migration 005.
+
+An admin can select **VIP** in the staff panel, enter a moderation reason and select **Assign role**. VIP is a public badge with the same permissions as a regular account. To remove it, assign **user**.

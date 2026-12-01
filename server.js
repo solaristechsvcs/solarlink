@@ -1,5 +1,5 @@
 import {installSolarisId} from './solaris-id.js';
-import {installPublicProfiles,hasLinkColors,insertProfileLink,linkColor,nameOk,readProfileLinks,reservedNames} from './profiles.js';
+import {installPublicProfiles,hasLinkColors,hasVipRole,insertProfileLink,linkColor,nameOk,readProfileLinks,reservedNames} from './profiles.js';
 import {installStaff, accountAuth, originCsrf} from './staff.js';
 import express from 'express';
 import session from 'express-session';
@@ -52,7 +52,9 @@ app.use('/auth',rateLimit({windowMs:15*60*1000,limit:60,standardHeaders:'draft-7
 app.use('/api',rateLimit({windowMs:15*60*1000,limit:180,standardHeaders:'draft-7',legacyHeaders:false}));
 const csrf=originCsrf(base.origin);
 const auth=accountAuth(pool);
-installStaff(app,pool,auth,csrf,linkColors);
+const vipRole=await hasVipRole(pool);
+if(!vipRole)console.warn('VIP role assignment is disabled. Apply migration_005_vip_role.sql and restart SolarLink.');
+installStaff(app,pool,auth,csrf,linkColors,vipRole);
 installSolarisId(app,{settings:config.solarisId,base,pool,auth,csrf});
 const appearanceUrl = value => {
  if(value == null || value === '') return null;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { hasVipRole } from '../profiles.js';
 
 // MySQL DDL commits implicitly. These reviewed, additive steps can be resumed
 // after an interruption and are also compatible with the previous application.
@@ -21,6 +22,10 @@ const migrations = {
   'migration_004_link_colors.sql': {
     hash: '7e2933bfe7abd318e135acdf6d870d36b9d716e0f563ac628ae9171809b7d037',
     steps: ['profile_links.color']
+  },
+  'migration_005_vip_role.sql': {
+    hash: '4878d066a976a3d9e1c20290472d8d1485092ac0ac469bda39c5a2b462737b11',
+    steps: ['users.role:vip']
   }
 };
 
@@ -75,6 +80,8 @@ export async function migrate(release, config, log) {
           const found = step.filter(column => columns.has(column)).length;
           if (found > 0 && found < step.length) throw new Error(file + ' has a partially applied ALTER TABLE');
           applied = found === step.length;
+        } else if (step === 'users.role:vip') {
+          applied = await hasVipRole(connection);
         } else if (step === 'profile_links.color') {
           applied = (await query(
             'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
@@ -97,6 +104,7 @@ export async function migrate(release, config, log) {
     await query('SELECT id, actor_id, target_id, action, old_value, new_value, reason, created_at FROM staff_audit LIMIT 0');
     await query('SELECT issuer, subject, user_id FROM solaris_id_accounts LIMIT 0');
     await query('SELECT color FROM profile_links LIMIT 0');
+    if (!(await hasVipRole(connection))) throw new Error('VIP role migration did not update users.role');
   } finally {
     // Closing the dedicated connection releases the advisory lock, including on failure.
     connection.destroy();

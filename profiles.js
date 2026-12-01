@@ -15,6 +15,10 @@ export async function hasLinkColors(pool){
   return false;
  }
 }
+export async function hasVipRole(connection){
+ const [[role]]=await connection.query({sql:"SHOW COLUMNS FROM users LIKE 'role'",timeout:45000});
+ return role?.Type.includes("'vip'")??false;
+}
 export function readProfileLinks(conn,userId,linkColors,lock=false){
  const colorColumn=linkColors?'color':'NULL AS color';
  const locking=lock?' FOR UPDATE':'';

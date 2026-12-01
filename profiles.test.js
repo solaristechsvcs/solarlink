@@ -58,6 +58,12 @@ test('public page renders saved links safely and owner preview exposes clean sha
  assert.equal(nodes.get('pLinks').children.length,1);assert.equal(nodes.get('pLinks').children[0].href,'https://example.com/');assert.equal(nodes.get('pLinks').children[0].textContent,'<b>Website</b> ↗');
  assert.equal(nodes.get('pLinks').children[0].style.getPropertyValue('--link-color'),'#f5e6a1');
  assert.equal(nodes.get('pLinks').children[0].style.getPropertyValue('--link-text'),'#000');
+ assert.ok(nodes.get('vipBadge').classList.contains('hidden'));
+ assert.ok(!nodes.get('staffBadge').classList.contains('hidden'));
+ window.remoteProfile.role='vip';
+ vm.runInContext('showProfile()',context);
+ assert.ok(!nodes.get('vipBadge').classList.contains('hidden'));
+ assert.ok(nodes.get('staffBadge').classList.contains('hidden'));
  assert.equal(nodes.get('publicProfileLink').href,'https://link.solaristechsvcs.com/xenosphinx');assert.equal(location.hash,pathname==='/'?'profile':'');
  assert.equal(document.body.style.getPropertyValue('--profile-background'),'url("https://example.com/stars.gif")');
  assert.ok(document.body.classList.contains('profile-background'));
